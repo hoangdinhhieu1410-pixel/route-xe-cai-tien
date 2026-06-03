@@ -1,0 +1,1940 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🚚 Logistics Route Planning</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+/* ═══════════════════════════════════════════════════
+   CSS RESET & VARIABLES
+   ═══════════════════════════════════════════════════ */
+*, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+:root {
+  --bg-dark: #0a0e17;
+  --bg-card: rgba(15, 20, 35, 0.85);
+  --bg-glass: rgba(20, 28, 50, 0.65);
+  --border-glass: rgba(255,255,255,0.08);
+  --cyan: #00D4FF;
+  --red: #FF6B6B;
+  --teal: #4ECDC4;
+  --yellow: #FFEAA7;
+  --orange: #FF8800;
+  --purple: #BB8FCE;
+  --text: #e8ecf4;
+  --text-dim: #8892a4;
+  --sidebar-w: 420px;
+  --radius: 16px;
+  --glass-blur: 20px;
+}
+html, body { height:100%; overflow:hidden; font-family:'Inter',system-ui,sans-serif; background:var(--bg-dark); color:var(--text); }
+
+/* ═══════════════════════════════════════════════════
+   LAYOUT
+   ═══════════════════════════════════════════════════ */
+#app { display:flex; height:100vh; width:100vw; }
+#sidebar {
+  width:var(--sidebar-w); min-width:var(--sidebar-w); height:100vh;
+  background: linear-gradient(180deg, rgba(10,14,23,0.97) 0%, rgba(15,22,40,0.95) 100%);
+  backdrop-filter: blur(var(--glass-blur));
+  border-right:1px solid var(--border-glass);
+  display:flex; flex-direction:column;
+  z-index:1000; position:relative;
+  overflow:hidden;
+}
+#map-container { flex:1; position:relative; }
+#map { width:100%; height:100%; }
+
+/* ═══════════════════════════════════════════════════
+   SIDEBAR HEADER
+   ═══════════════════════════════════════════════════ */
+.sidebar-header {
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--border-glass);
+  background: linear-gradient(135deg, rgba(0,212,255,0.08), rgba(78,205,196,0.05));
+}
+.sidebar-header h1 {
+  font-size: 18px; font-weight: 800;
+  background: linear-gradient(135deg, var(--cyan), var(--teal));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  letter-spacing: -0.3px;
+}
+.sidebar-header .subtitle {
+  font-size: 11px; color: var(--text-dim); margin-top: 4px; font-weight: 400;
+  letter-spacing: 1.5px; text-transform: uppercase;
+}
+
+/* ═══════════════════════════════════════════════════
+   TABS
+   ═══════════════════════════════════════════════════ */
+.tabs {
+  display: flex; padding: 0 12px; gap: 2px;
+  border-bottom: 1px solid var(--border-glass);
+  background: rgba(0,0,0,0.2);
+}
+.tab-btn {
+  flex: 1; padding: 12px 4px 10px; border: none; background: none;
+  color: var(--text-dim); font-family: inherit; font-size: 11px; font-weight: 600;
+  cursor: pointer; position: relative; transition: all 0.3s;
+  text-transform: uppercase; letter-spacing: 0.8px;
+}
+.tab-btn:hover { color: var(--text); }
+.tab-btn.active { color: var(--cyan); }
+.tab-btn.active::after {
+  content:''; position:absolute; bottom:0; left:20%; right:20%; height:2px;
+  background: linear-gradient(90deg, var(--cyan), var(--teal));
+  border-radius: 2px;
+}
+.tab-icon { font-size: 16px; display: block; margin-bottom: 3px; }
+
+/* ═══════════════════════════════════════════════════
+   TAB PANELS
+   ═══════════════════════════════════════════════════ */
+.tab-panels { flex:1; overflow:hidden; position:relative; }
+.tab-panel {
+  position:absolute; top:0; left:0; right:0; bottom:0;
+  overflow-y:auto; padding:16px;
+  opacity:0; transform:translateX(20px);
+  transition: all 0.35s cubic-bezier(0.4,0,0.2,1);
+  pointer-events:none;
+}
+.tab-panel.active { opacity:1; transform:translateX(0); pointer-events:all; }
+.tab-panel::-webkit-scrollbar { width:5px; }
+.tab-panel::-webkit-scrollbar-track { background:transparent; }
+.tab-panel::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.1); border-radius:10px; }
+
+/* ═══════════════════════════════════════════════════
+   CARDS & SECTIONS
+   ═══════════════════════════════════════════════════ */
+.card {
+  background: var(--bg-glass);
+  border: 1px solid var(--border-glass);
+  border-radius: var(--radius);
+  padding: 18px;
+  margin-bottom: 14px;
+  backdrop-filter: blur(12px);
+  transition: all 0.3s;
+}
+.card:hover { border-color: rgba(0,212,255,0.15); }
+.card-title {
+  font-size: 12px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 1.2px; color: var(--cyan); margin-bottom: 14px;
+  display: flex; align-items: center; gap: 8px;
+}
+.card-title .icon { font-size: 16px; }
+
+/* ═══════════════════════════════════════════════════
+   STAT GRID
+   ═══════════════════════════════════════════════════ */
+.stat-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+}
+.stat-box {
+  background: rgba(0,0,0,0.3);
+  border: 1px solid var(--border-glass);
+  border-radius: 12px;
+  padding: 14px;
+  text-align: center;
+  transition: all 0.3s;
+  position: relative;
+  overflow: hidden;
+}
+.stat-box::before {
+  content:''; position:absolute; top:0; left:0; right:0; height:2px;
+  background: linear-gradient(90deg, var(--cyan), var(--teal));
+  opacity:0; transition: opacity 0.3s;
+}
+.stat-box:hover::before { opacity:1; }
+.stat-box:hover { border-color: rgba(0,212,255,0.2); transform: translateY(-1px); }
+.stat-value {
+  font-size: 28px; font-weight: 800;
+  background: linear-gradient(135deg, var(--cyan), #fff);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.stat-value.red { background: linear-gradient(135deg, var(--red), #ffb3b3); -webkit-background-clip: text; }
+.stat-value.teal { background: linear-gradient(135deg, var(--teal), #b2f5ea); -webkit-background-clip: text; }
+.stat-value.yellow { background: linear-gradient(135deg, var(--yellow), #fff8d6); -webkit-background-clip: text; }
+.stat-value.orange { background: linear-gradient(135deg, var(--orange), #ffcc80); -webkit-background-clip: text; }
+.stat-value.purple { background: linear-gradient(135deg, var(--purple), #e8d5f5); -webkit-background-clip: text; }
+.stat-label { font-size: 10px; color: var(--text-dim); margin-top: 4px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.8px; }
+
+/* Wide stat */
+.stat-wide { grid-column: 1 / -1; }
+
+/* ═══════════════════════════════════════════════════
+   SCENARIO TOGGLE
+   ═══════════════════════════════════════════════════ */
+.scenario-toggle {
+  display: flex; gap: 8px; margin-bottom: 14px;
+}
+.scenario-btn {
+  flex: 1; padding: 10px 12px;
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  background: rgba(0,0,0,0.3);
+  color: var(--text-dim);
+  font-family: inherit; font-size: 12px; font-weight: 600;
+  cursor: pointer; transition: all 0.3s;
+}
+.scenario-btn.active {
+  background: linear-gradient(135deg, rgba(0,212,255,0.15), rgba(78,205,196,0.1));
+  border-color: var(--cyan);
+  color: var(--cyan);
+  box-shadow: 0 0 20px rgba(0,212,255,0.1);
+}
+.scenario-btn:hover:not(.active) { border-color: rgba(255,255,255,0.15); color: var(--text); }
+
+/* ═══════════════════════════════════════════════════
+   WAREHOUSE SECTION
+   ═══════════════════════════════════════════════════ */
+.warehouse-section { margin-bottom: 14px; }
+.warehouse-header {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 16px;
+  background: rgba(0,0,0,0.3);
+  border: 1px solid var(--border-glass);
+  border-radius: 12px;
+  margin-bottom: 8px;
+  cursor: pointer;
+  transition: all 0.3s;
+}
+.warehouse-header:hover { border-color: rgba(0,212,255,0.2); }
+.warehouse-dot {
+  width: 10px; height: 10px; border-radius: 50%;
+  box-shadow: 0 0 8px currentColor;
+}
+.warehouse-name { font-size: 13px; font-weight: 600; flex: 1; }
+.warehouse-badge {
+  font-size: 10px; font-weight: 700; padding: 3px 10px;
+  border-radius: 20px; background: rgba(0,212,255,0.15);
+  color: var(--cyan);
+}
+
+/* ═══════════════════════════════════════════════════
+   ROUTE CARDS
+   ═══════════════════════════════════════════════════ */
+.route-card {
+  background: var(--bg-glass);
+  border: 1px solid var(--border-glass);
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 10px;
+  cursor: pointer;
+  transition: all 0.3s;
+  position: relative;
+  overflow: hidden;
+}
+.route-card::before {
+  content: ''; position: absolute; top: 0; left: 0; bottom: 0; width: 3px;
+  border-radius: 0 3px 3px 0;
+  transition: opacity 0.3s;
+}
+.route-card:hover { border-color: rgba(0,212,255,0.2); transform: translateX(3px); }
+.route-card.selected { border-color: var(--cyan); background: rgba(0,212,255,0.05); }
+.route-card.selected::before { opacity: 1; background: var(--cyan); }
+.route-num { font-size: 11px; font-weight: 700; color: var(--cyan); margin-bottom: 6px; display:flex; justify-content:space-between; align-items:center; }
+.route-districts { font-size: 12px; font-weight: 500; margin-bottom: 8px; color: var(--text); }
+.route-stats {
+  display: flex; gap: 10px; flex-wrap: wrap;
+}
+.route-stat {
+  font-size: 10px; color: var(--text-dim);
+  display: flex; align-items: center; gap: 4px;
+}
+.route-stat .val { color: var(--text); font-weight: 600; }
+.route-tag {
+  font-size: 9px; padding: 2px 8px; border-radius: 10px;
+  font-weight: 600;
+}
+.route-tag.kho-tp { background: rgba(255,68,68,0.15); color: var(--red); }
+.route-tag.kho-hh { background: rgba(255,136,0,0.15); color: var(--orange); }
+
+/* ═══════════════════════════════════════════════════
+   DISTANCE TABLE
+   ═══════════════════════════════════════════════════ */
+.dist-table-wrap { overflow-x:auto; border-radius:12px; border:1px solid var(--border-glass); }
+.dist-table {
+  width:100%; border-collapse:collapse; font-size:11px;
+}
+.dist-table th {
+  padding:10px 8px; background:rgba(0,0,0,0.4);
+  font-weight:600; text-transform:uppercase; letter-spacing:0.5px; font-size:10px;
+  color: var(--cyan); text-align:left;
+  position:sticky; top:0; z-index:1;
+  border-bottom:1px solid var(--border-glass);
+}
+.dist-table td {
+  padding:8px; border-bottom:1px solid rgba(255,255,255,0.03);
+  transition: background 0.2s;
+}
+.dist-table tr:hover td { background:rgba(0,212,255,0.03); }
+.dist-table .store-name { font-weight:500; max-width:150px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.dist-table .dist-val { font-weight:600; text-align:right; }
+.dist-table .dist-val.close { color: var(--teal); }
+.dist-table .dist-val.medium { color: var(--yellow); }
+.dist-table .dist-val.far { color: var(--red); }
+
+.summary-row {
+  display:flex; justify-content:space-between; padding:8px 12px;
+  background:rgba(0,0,0,0.3); border-radius:8px; margin-bottom:6px;
+  font-size:12px;
+}
+.summary-row .label { color: var(--text-dim); }
+.summary-row .value { font-weight: 700; }
+
+/* ═══════════════════════════════════════════════════
+   FILTER PANEL
+   ═══════════════════════════════════════════════════ */
+.filter-item {
+  display:flex; align-items:center; gap:10px;
+  padding:10px 14px;
+  background:rgba(0,0,0,0.25);
+  border:1px solid var(--border-glass);
+  border-radius:10px;
+  margin-bottom:6px;
+  cursor:pointer;
+  transition: all 0.3s;
+  user-select:none;
+}
+.filter-item:hover { border-color:rgba(255,255,255,0.12); }
+.filter-item.active { border-color: rgba(0,212,255,0.3); background: rgba(0,212,255,0.05); }
+.filter-dot { width:12px; height:12px; border-radius:50%; flex-shrink:0; box-shadow:0 0 6px currentColor; }
+.filter-name { font-size:12px; font-weight:500; flex:1; }
+.filter-count { font-size:10px; color:var(--text-dim); font-weight:600; }
+.filter-badge {
+  font-size:9px; padding:2px 7px; border-radius:8px;
+  background:rgba(255,255,255,0.05); color:var(--text-dim); font-weight:600;
+}
+
+/* ═══════════════════════════════════════════════════
+   MAP STYLES
+   ═══════════════════════════════════════════════════ */
+.leaflet-popup-content-wrapper {
+  background: rgba(15,20,35,0.95) !important;
+  border: 1px solid rgba(0,212,255,0.2) !important;
+  border-radius: 12px !important;
+  backdrop-filter: blur(20px) !important;
+  box-shadow: 0 10px 40px rgba(0,0,0,0.5) !important;
+  color: var(--text) !important;
+}
+.leaflet-popup-tip { background: rgba(15,20,35,0.95) !important; }
+.leaflet-popup-content { margin: 14px 16px !important; font-family: 'Inter', sans-serif !important; }
+.popup-title { font-size:13px; font-weight:700; margin-bottom:6px; color:var(--cyan); }
+.popup-addr { font-size:11px; color:var(--text-dim); margin-bottom:4px; }
+.popup-dist { font-size:10px; color:var(--teal); font-weight:600; }
+
+/* Warehouse marker */
+.warehouse-marker {
+  display: flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px;
+  background: radial-gradient(circle, rgba(255,68,68,0.9), rgba(255,68,68,0.4));
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 20px rgba(255,68,68,0.5), 0 4px 15px rgba(0,0,0,0.4);
+  font-size: 18px;
+  animation: pulse-warehouse 2s infinite;
+}
+.warehouse-marker.orange {
+  background: radial-gradient(circle, rgba(255,136,0,0.9), rgba(255,136,0,0.4));
+  box-shadow: 0 0 20px rgba(255,136,0,0.5), 0 4px 15px rgba(0,0,0,0.4);
+}
+@keyframes pulse-warehouse {
+  0%, 100% { box-shadow: 0 0 20px rgba(255,68,68,0.5); }
+  50% { box-shadow: 0 0 35px rgba(255,68,68,0.8), 0 0 60px rgba(255,68,68,0.3); }
+}
+
+/* Store marker */
+.store-marker {
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.8);
+  box-shadow: 0 0 8px currentColor, 0 2px 8px rgba(0,0,0,0.3);
+  transition: all 0.3s;
+}
+.store-marker:hover { transform: scale(1.3); }
+.store-marker.dimmed { opacity: 0.15; transform: scale(0.7); }
+.store-marker.highlighted {
+  width: 18px; height: 18px;
+  border: 3px solid #fff;
+  box-shadow: 0 0 15px currentColor, 0 0 30px currentColor;
+  animation: pulse-store 1.5s infinite;
+}
+@keyframes pulse-store {
+  0%, 100% { box-shadow: 0 0 15px currentColor; }
+  50% { box-shadow: 0 0 25px currentColor, 0 0 45px currentColor; }
+}
+
+/* Map legend */
+.map-legend {
+  position: absolute; bottom: 24px; right: 24px;
+  background: rgba(15,20,35,0.9);
+  border: 1px solid var(--border-glass);
+  border-radius: 14px;
+  padding: 16px;
+  backdrop-filter: blur(20px);
+  z-index: 999;
+  font-size: 11px;
+  min-width: 180px;
+}
+.map-legend h4 { font-size: 10px; color: var(--cyan); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; }
+.legend-item { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.legend-dot { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.5); flex-shrink:0; }
+.legend-label { color: var(--text-dim); }
+
+/* Map info overlay */
+.map-info {
+  position: absolute; top: 16px; left: 50%; transform: translateX(-50%);
+  background: rgba(15,20,35,0.9);
+  border: 1px solid rgba(0,212,255,0.2);
+  border-radius: 30px;
+  padding: 8px 20px;
+  backdrop-filter: blur(20px);
+  z-index: 999;
+  font-size: 12px; font-weight: 500;
+  color: var(--cyan);
+  transition: all 0.3s;
+  opacity: 0; pointer-events: none;
+}
+.map-info.show { opacity: 1; }
+
+/* Animations */
+@keyframes fadeInUp { from { opacity:0; transform:translateY(15px); } to { opacity:1; transform:translateY(0); } }
+.fade-in-up { animation: fadeInUp 0.4s ease-out forwards; }
+
+/* Loading */
+.loading-overlay {
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+  background: var(--bg-dark);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  z-index: 10000;
+  transition: opacity 0.6s;
+}
+.loading-overlay.hidden { opacity: 0; pointer-events: none; }
+.loading-spinner {
+  width: 50px; height: 50px;
+  border: 3px solid rgba(0,212,255,0.1);
+  border-top-color: var(--cyan);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loading-text { margin-top: 16px; font-size: 13px; color: var(--text-dim); font-weight: 500; }
+
+/* Bottom status bar */
+.status-bar {
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-glass);
+  background: rgba(0,0,0,0.3);
+  font-size: 10px;
+  color: var(--text-dim);
+  display: flex; justify-content: space-between;
+}
+.status-bar .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--teal); margin-right: 6px; animation: pulse-dot 2s infinite; }
+@keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+/* Clear route btn */
+.clear-route-btn {
+  position: absolute; top: 16px; right: 24px;
+  background: rgba(255,107,107,0.9);
+  border: none; border-radius: 10px;
+  padding: 8px 16px;
+  color: #fff; font-family: inherit; font-size: 11px; font-weight: 600;
+  cursor: pointer; z-index: 999;
+  display: none;
+  transition: all 0.3s;
+  box-shadow: 0 4px 15px rgba(255,107,107,0.3);
+}
+.clear-route-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(255,107,107,0.4); }
+.clear-route-btn.show { display: block; }
+
+/* Responsive */
+@media (max-width: 900px) {
+  :root { --sidebar-w: 100vw; }
+  #app { flex-direction: column; }
+  #sidebar { height: 50vh; min-width: unset; width: 100%; border-right: none; border-bottom: 1px solid var(--border-glass); }
+  #map-container { height: 50vh; }
+}
+
+/* Section label in filter panel */
+.section-label {
+  font-size: 10px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: 1.5px; color: var(--text-dim); margin: 14px 0 8px;
+  padding-bottom: 6px; border-bottom: 1px solid var(--border-glass);
+}
+
+/* Ecom badge inside filter */
+.ecom-badge {
+  font-size: 9px; padding: 2px 7px; border-radius: 8px;
+  background: rgba(255,234,167,0.12); color: var(--yellow); font-weight: 600;
+}
+
+/* Warehouse filter tab summary */
+.wh-summary {
+  display: flex; gap: 6px; margin-bottom: 12px;
+}
+.wh-chip {
+  flex:1; padding: 8px 10px; border-radius: 10px;
+  background: rgba(0,0,0,0.3); border: 1px solid var(--border-glass);
+  font-size: 10px; text-align: center; cursor: pointer;
+  transition: all 0.3s;
+}
+.wh-chip:hover { border-color: rgba(255,255,255,0.15); }
+.wh-chip.active { border-color: var(--cyan); background: rgba(0,212,255,0.08); }
+.wh-chip .chip-val { font-size: 18px; font-weight: 800; color: var(--cyan); }
+.wh-chip .chip-label { color: var(--text-dim); font-weight: 500; margin-top: 2px; }
+
+/* Dashboard progress bar */
+.progress-bar { height:4px; background:rgba(255,255,255,0.05); border-radius:4px; overflow:hidden; margin-top:8px; }
+.progress-fill { height:100%; border-radius:4px; transition: width 1s ease; }
+.province-selector { display:flex; gap:4px; padding:12px 16px; background:rgba(0,0,0,0.4); border-bottom:1px solid var(--border-glass); }
+.prov-btn { flex:1; padding:10px; border:1px solid var(--border-glass); border-radius:10px; background:rgba(0,0,0,0.3); color:var(--text-dim); font-family:inherit; font-size:12px; font-weight:700; cursor:pointer; transition:all 0.3s; text-align:center; }
+.prov-btn.active { background:linear-gradient(135deg, rgba(0,212,255,0.15), rgba(78,205,196,0.1)); border-color:var(--cyan); color:var(--cyan); box-shadow:0 0 15px rgba(0,212,255,0.1); }
+.prov-btn:hover:not(.active) { background:rgba(255,255,255,0.05); border-color:rgba(255,255,255,0.15); }
+</style>
+</head>
+<body>
+
+<!-- Loading overlay -->
+<div class="loading-overlay" id="loading">
+  <div class="loading-spinner"></div>
+  <div class="loading-text">Đang tải hệ thống logistics...</div>
+</div>
+
+<div id="app">
+  <!-- ═══════ SIDEBAR ═══════ -->
+  <div id="sidebar">
+    <div class="province-selector">
+      <button class="prov-btn active" data-prov="namdinh" onclick="switchProvince('namdinh')">🟢 Nam Định</button>
+      <button class="prov-btn" data-prov="vinhphuc" onclick="switchProvince('vinhphuc')">🟡 Vĩnh Phúc</button>
+      <button class="prov-btn" data-prov="hanam" onclick="switchProvince('hanam')">🔵 Hà Nam</button>
+      <button class="prov-btn" data-prov="ninhbinh" onclick="switchProvince('ninhbinh')">🟣 Ninh Bình</button>
+    </div>
+    <div class="sidebar-header">
+      <h1 class="sidebar-title">🚚 Nam Định Logistics</h1>
+      <div class="subtitle">Hệ thống quy hoạch tuyến giao hàng</div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="dashboard" onclick="switchTab('dashboard')">
+        <span class="tab-icon">📊</span>Tổng quan
+      </button>
+      <button class="tab-btn" data-tab="routes" onclick="switchTab('routes')">
+        <span class="tab-icon">🛣️</span>Tuyến xe
+      </button>
+      <button class="tab-btn" data-tab="distances" onclick="switchTab('distances')">
+        <span class="tab-icon">📏</span>Khoảng cách
+      </button>
+      <button class="tab-btn" data-tab="filters" onclick="switchTab('filters')">
+        <span class="tab-icon">🗺️</span>Bộ lọc
+      </button>
+    </div>
+
+    <div class="tab-panels">
+      <!-- ──── DASHBOARD TAB ──── -->
+      <div class="tab-panel active" id="panel-dashboard"></div>
+
+      <!-- ──── ROUTES TAB ──── -->
+      <div class="tab-panel" id="panel-routes"></div>
+
+      <!-- ──── DISTANCES TAB ──── -->
+      <div class="tab-panel" id="panel-distances"></div>
+
+      <!-- ──── FILTERS TAB ──── -->
+      <div class="tab-panel" id="panel-filters"></div>
+    </div>
+
+    <div class="status-bar">
+      <span><span class="dot"></span>Hệ thống hoạt động</span>
+      <span>v2.0 — 06/2026</span>
+    </div>
+  </div>
+
+  <!-- ═══════ MAP ═══════ -->
+  <div id="map-container">
+    <div id="map"></div>
+    <div class="map-info" id="map-info"></div>
+    <button class="clear-route-btn" id="clear-route-btn" onclick="clearRouteHighlight()">✕ Bỏ chọn tuyến</button>
+    <div class="map-legend" id="map-legend"></div>
+  </div>
+</div>
+
+<script src="winmart_namdinh_data.js"></script>
+<script src="winmart_vinhphuc_data.js"></script>
+<script src="winmart_hanam_data.js"></script>
+<script src="winmart_ninhbinh_data.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ═══════════════════════════════════════════════════
+// GLOBAL STATE
+// ═══════════════════════════════════════════════════
+let map, storeMarkers = {}, warehouseMarkers = {}, districtPolygons = {};
+let routePolygons = [], currentScenario = 30;
+let activeDistricts = new Set();
+let selectedRouteIdx = -1;
+let allRoutes = [];
+let currentProvince = 'namdinh';
+
+// ═══════════════════════════════════════════════════
+// PROVINCE ABSTRACTION
+// ═══════════════════════════════════════════════════
+function getProvinceData() {
+  if (currentProvince === 'vinhphuc') {
+    const distSummary = {};
+    const distColors = {};
+    VP_DISTRICT_SUMMARY.forEach(d => { distSummary[d.name] = { storeCount: d.storeCount, color: d.color }; distColors[d.name] = d.color; });
+    return {
+      stores: WINMART_VINH_PHUC, warehouses: VP_WAREHOUSES,
+      ecomByDistrict: VP_ECOM_BY_DISTRICT, districtSummary: distSummary, districtColors: distColors,
+      warehouseDistricts: { KHO_BX: VP_KHO_BX_DISTRICTS, KHO_TD: VP_KHO_TD_DISTRICTS },
+      mapCenter: [21.31, 105.58], mapZoom: 11, provinceName: 'Vĩnh Phúc',
+    };
+  }
+  if (currentProvince === 'ninhbinh') {
+    const distSummary = {};
+    const distColors = {};
+    NB_DISTRICT_SUMMARY.forEach(d => { distSummary[d.name] = { storeCount: d.storeCount, color: d.color }; distColors[d.name] = d.color; });
+    return {
+      stores: WINMART_NINH_BINH, warehouses: NB_WAREHOUSES,
+      ecomByDistrict: NB_ECOM_BY_DISTRICT, districtSummary: distSummary, districtColors: distColors,
+      warehouseDistricts: { KHO_NQ: NB_KHO_NQ_DISTRICTS, KHO_YK: NB_KHO_YK_DISTRICTS },
+      mapCenter: [20.25, 105.93], mapZoom: 11, provinceName: 'Ninh Bình',
+    };
+  }
+  if (currentProvince === 'hanam') {
+    const distSummary = {};
+    const distColors = {};
+    HN_DISTRICT_SUMMARY.forEach(d => { distSummary[d.name] = { storeCount: d.storeCount, color: d.color }; distColors[d.name] = d.color; });
+    return {
+      stores: WINMART_HA_NAM, warehouses: HN_WAREHOUSES,
+      ecomByDistrict: HN_ECOM_BY_DISTRICT, districtSummary: distSummary, districtColors: distColors,
+      warehouseDistricts: { KHO_PL: HN_KHO_PL_DISTRICTS },
+      mapCenter: [20.55, 105.96], mapZoom: 11, provinceName: 'Hà Nam',
+    };
+  }
+  return {
+    stores: WINMART_NAM_DINH, warehouses: WAREHOUSES,
+    ecomByDistrict: ECOM_BY_DISTRICT, districtSummary: DISTRICT_SUMMARY, districtColors: DISTRICT_COLORS,
+    warehouseDistricts: { KHO_TP: KHO_TP_DISTRICTS, KHO_HH: KHO_HH_DISTRICTS },
+    mapCenter: [20.35, 106.2], mapZoom: 11, provinceName: 'Nam Định',
+  };
+}
+
+function switchProvince(prov) {
+  if (currentProvince === prov) return;
+  currentProvince = prov;
+  document.querySelectorAll('.prov-btn').forEach(b => b.classList.toggle('active', b.dataset.prov === prov));
+  clearRouteHighlight();
+  Object.values(storeMarkers).forEach(m => map.removeLayer(m));
+  Object.values(warehouseMarkers).forEach(m => map.removeLayer(m));
+  Object.values(districtPolygons).forEach(p => map.removeLayer(p));
+  storeMarkers = {}; warehouseMarkers = {}; districtPolygons = {};
+  activeDistricts.clear(); selectedRouteIdx = -1;
+  allRoutes = designRoutes(currentScenario);
+  renderDashboard(); renderRoutes(); renderDistances(); renderFilters();
+  initMapMarkers(); renderLegend();
+  const pd = getProvinceData();
+  map.flyTo(pd.mapCenter, pd.mapZoom, { duration: 1 });
+  document.querySelector('.sidebar-title').innerHTML = `🚚 ${pd.provinceName} Logistics`;
+}
+
+// ═══════════════════════════════════════════════════
+// CONSTANTS
+// ═══════════════════════════════════════════════════
+const KHO_TP_DISTRICTS = ['TP. Nam Định', 'H. Mỹ Lộc', 'H. Ý Yên', 'H. Vụ Bản', 'H. Nam Trực'];
+const KHO_HH_DISTRICTS = ['H. Trực Ninh', 'H. Nghĩa Hưng', 'H. Hải Hậu', 'H. Xuân Trường', 'H. Giao Thủy'];
+const TRUCK_CAPACITY = 1900; // kg
+const WINMART_WEIGHT = 50; // kg per stop
+const ECOM_WEIGHT = 35; // kg per order
+const WINMART_TIME = 37.5; // avg minutes (30-45)
+const ECOM_TIME = 10; // minutes
+const WORKING_HOURS = 12; // 7AM-7PM
+const WORKING_MINUTES = WORKING_HOURS * 60;
+const SPEED_CITY = 20; // km/h
+const SPEED_RURAL = 30; // km/h
+
+const DISTRICT_COLORS = {
+  'TP. Nam Định': '#FF6B6B',
+  'H. Hải Hậu': '#4ECDC4',
+  'H. Nghĩa Hưng': '#45B7D1',
+  'H. Giao Thủy': '#96CEB4',
+  'H. Ý Yên': '#FFEAA7',
+  'H. Nam Trực': '#F7DC6F',
+  'H. Vụ Bản': '#DDA0DD',
+  'H. Trực Ninh': '#98D8C8',
+  'H. Xuân Trường': '#BB8FCE',
+  'H. Mỹ Lộc': '#E8A87C'
+};
+
+// ═══════════════════════════════════════════════════
+// UTILITY FUNCTIONS
+// ═══════════════════════════════════════════════════
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+function convexHull(points) {
+  if (points.length < 3) return points;
+  points = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (O, A, B) => (A[0]-O[0])*(B[1]-O[1]) - (A[1]-O[1])*(B[0]-O[0]);
+  const lower = [];
+  for (const p of points) {
+    while (lower.length >= 2 && cross(lower[lower.length-2], lower[lower.length-1], p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper = [];
+  for (let i = points.length - 1; i >= 0; i--) {
+    while (upper.length >= 2 && cross(upper[upper.length-2], upper[upper.length-1], points[i]) <= 0) upper.pop();
+    upper.push(points[i]);
+  }
+  upper.pop(); lower.pop();
+  return lower.concat(upper);
+}
+
+function expandHull(hull, factor = 0.008) {
+  if (hull.length < 3) return hull;
+  const cx = hull.reduce((s,p) => s+p[0], 0) / hull.length;
+  const cy = hull.reduce((s,p) => s+p[1], 0) / hull.length;
+  return hull.map(p => {
+    const dx = p[0] - cx, dy = p[1] - cy;
+    const len = Math.sqrt(dx*dx + dy*dy) || 1;
+    return [p[0] + (dx/len)*factor, p[1] + (dy/len)*factor];
+  });
+}
+
+function formatNum(n) { return n.toLocaleString('vi-VN'); }
+
+// ═══════════════════════════════════════════════════
+// DATA PROCESSING
+// ═══════════════════════════════════════════════════
+function getStoresByWarehouse(whId) {
+  const pd = getProvinceData();
+  const districts = pd.warehouseDistricts[whId];
+  if (!districts) return [];
+  return pd.stores.filter(s => districts.includes(s.district));
+}
+
+function getEcomByWarehouse(whId) {
+  const pd = getProvinceData();
+  const districts = pd.warehouseDistricts[whId];
+  if (!districts) return 0;
+  let total = 0;
+  districts.forEach(d => { if (pd.ecomByDistrict[d]) total += pd.ecomByDistrict[d].totalOrders; });
+  return total;
+}
+
+function getFixedTrucks(scenario) {
+  if (currentProvince === 'vinhphuc') {
+    if (scenario <= 30) return { KHO_BX: 9, KHO_TD: 8 };
+    return { KHO_BX: 6, KHO_TD: 5 };
+  }
+  if (currentProvince === 'ninhbinh') {
+    // NB: 60WM + 185Ecom = 245 stops, 2 kho
+    // KHO_NQ: 26WM(NQ10+GV7+TD6+HL3) + 3WM(HB) = 29WM + ~75Ecom = ~104 stops
+    // KHO_YK: 10WM(NB)+6WM(YK)+6WM(YM)+9WM(KS) = 31WM + ~100Ecom = ~131 stops
+    if (scenario <= 30) return { KHO_NQ: 4, KHO_YK: 6 };
+    // KB40: 8 xe, mỗi xe 1-2 huyện, đảm bảo < 12h
+    return { KHO_NQ: 4, KHO_YK: 4 };
+  }
+  if (currentProvince === 'hanam') {
+    // HN: 31WM + 116Ecom = 147 stops, 1 kho
+    if (scenario <= 30) return { KHO_PL: 5 };
+    return { KHO_PL: 4 };
+  }
+  if (scenario <= 30) return { KHO_TP: 9, KHO_HH: 7 };
+  return { KHO_TP: 6, KHO_HH: 5 };
+}
+
+function calculateTrucks(ordersPerTruck) {
+  const pd = getProvinceData();
+  const results = {};
+  const whIds = Object.keys(pd.warehouseDistricts);
+  whIds.forEach(whId => {
+    const wh = pd.warehouses.find(w => w.id === whId);
+    const stores = getStoresByWarehouse(whId);
+    const ecomOrders = getEcomByWarehouse(whId);
+    const totalWinmart = stores.length;
+    const totalWeight = totalWinmart * WINMART_WEIGHT + ecomOrders * ECOM_WEIGHT;
+    const totalDeliveries = totalWinmart + ecomOrders;
+    const trucksNeeded = getFixedTrucks(ordersPerTruck)[whId];
+
+    const avgDeliveriesPerTruck = Math.round(totalDeliveries / trucksNeeded);
+    const avgWeightPerTruck = Math.round(totalWeight / trucksNeeded);
+
+    const totalServiceTime = totalWinmart * WINMART_TIME + ecomOrders * ECOM_TIME;
+    let totalTravelTime = 0;
+    const cityDistrict = currentProvince === 'vinhphuc' ? 'TP. Vĩnh Yên' : currentProvince === 'hanam' ? 'TP. Phủ Lý' : currentProvince === 'ninhbinh' ? 'TP. Ninh Bình' : 'TP. Nam Định';
+    stores.forEach(s => {
+      const dist = haversine(wh.lat, wh.lng, s.lat, s.lng);
+      const speed = s.district === cityDistrict ? SPEED_CITY : SPEED_RURAL;
+      totalTravelTime += (dist / speed) * 60;
+    });
+    const totalTime = totalServiceTime + totalTravelTime;
+    const avgTimePerTruck = Math.round(totalTime / trucksNeeded);
+
+    results[whId] = {
+      stores: totalWinmart,
+      ecomOrders,
+      totalDeliveries,
+      totalWeight,
+      avgDeliveriesPerTruck,
+      avgWeightPerTruck,
+      avgTimePerTruck,
+      trucksNeeded,
+      totalTime: Math.round(totalTime)
+    };
+  });
+  return results;
+}
+
+// ═══════════════════════════════════════════════════
+// ROUTE TEMPLATES PER SCENARIO
+// ═══════════════════════════════════════════════════
+function getRouteTemplates(ordersPerTruck) {
+  // ── NINH BÌNH TEMPLATES ──
+  if (currentProvince === 'ninhbinh') {
+    if (ordersPerTruck <= 30) {
+      // KB30: KHO_NQ 4 xe, KHO_YK 6 xe = 10 xe
+      return {
+        KHO_NQ: [
+          { primaryDistrict: 'H. Nho Quan', storeFilter: null, ecomTarget: null, label: 'Nho Quan' },
+          { primaryDistrict: 'H. Gia Viễn', storeFilter: null, ecomTarget: null, label: 'Gia Viễn' },
+          { primaryDistrict: 'TP. Tam Điệp', storeFilter: null, ecomTarget: null, mergeWith: ['H. Hoa Lư'], label: 'Tam Điệp + Hoa Lư' },
+          { primaryDistrict: 'H. Yên Thủy (HB)', storeFilter: null, ecomTarget: null, mergeWith: ['H. Lạc Thủy (HB)'], label: 'Yên Thủy + Lạc Thủy' },
+        ],
+        KHO_YK: [
+          { primaryDistrict: 'TP. Ninh Bình', storeFilter: s => s.lat > 20.26, ecomTarget: 20, label: 'Ninh Bình Bắc' },
+          { primaryDistrict: 'TP. Ninh Bình', storeFilter: s => s.lat <= 20.26, ecomTarget: null, label: 'Ninh Bình Nam' },
+          { primaryDistrict: 'H. Yên Khánh', storeFilter: null, ecomTarget: null, label: 'Yên Khánh' },
+          { primaryDistrict: 'H. Yên Mô', storeFilter: null, ecomTarget: null, label: 'Yên Mô' },
+          { primaryDistrict: 'H. Kim Sơn', storeFilter: s => s.lat > 20.05, ecomTarget: 10, label: 'Kim Sơn Bắc' },
+          { primaryDistrict: 'H. Kim Sơn', storeFilter: s => s.lat <= 20.05, ecomTarget: null, label: 'Kim Sơn Nam' },
+        ]
+      };
+    } else {
+      // KB40: KHO_NQ 4 xe, KHO_YK 5 xe = 9 xe
+      // Mỗi xe max 1-2 huyện, đảm bảo < 12h
+      return {
+        KHO_NQ: [
+          // NQ 10 WM + 22 Ecom = 32 stops — gọn 1 huyện
+          { primaryDistrict: 'H. Nho Quan', storeFilter: null, ecomTarget: null, label: 'Nho Quan' },
+          // GV 7 WM + 19 Ecom = 26 + overflow lân cận
+          { primaryDistrict: 'H. Gia Viễn', storeFilter: null, ecomTarget: null, label: 'Gia Viễn' },
+          // TĐ + HL = 9 WM + 34 Ecom = 40 (2 huyện lân cận, vừa đủ)
+          { primaryDistrict: 'TP. Tam Điệp', storeFilter: null, ecomTarget: 20, mergeWith: ['H. Hoa Lư'], label: 'Tam Điệp + Hoa Lư' },
+          // YT + LT (HB) = 3 WM + 10 Ecom = 13 + overflow NQ
+          { primaryDistrict: 'H. Yên Thủy (HB)', storeFilter: null, ecomTarget: null, mergeWith: ['H. Lạc Thủy (HB)'], label: 'Yên Thủy + Lạc Thủy' },
+        ],
+        KHO_YK: [
+          // NB 10 WM + 38 Ecom = 48 — TP nội thành, tốc độ nhanh, kịp 12h
+          { primaryDistrict: 'TP. Ninh Bình', storeFilter: null, ecomTarget: null, label: 'Ninh Bình' },
+          // YK 6 WM + 34 Ecom = 40 — 1 huyện, vừa đủ tải
+          { primaryDistrict: 'H. Yên Khánh', storeFilter: null, ecomTarget: null, label: 'Yên Khánh' },
+          // YM 6 WM + 11 Ecom = 17 — 1 huyện, nhẹ nhưng gọn
+          { primaryDistrict: 'H. Yên Mô', storeFilter: null, ecomTarget: null, label: 'Yên Mô' },
+          // KS 9 WM + 17 Ecom = 26 — 1 huyện, gọn
+          { primaryDistrict: 'H. Kim Sơn', storeFilter: null, ecomTarget: null, label: 'Kim Sơn' },
+        ]
+      };
+    }
+  }
+  // ── HÀ NAM TEMPLATES ──
+  if (currentProvince === 'hanam') {
+    if (ordersPerTruck <= 30) {
+      // KB 30 đơn/xe — 5 xe, mỗi xe ~29 đơn
+      return {
+        KHO_PL: [
+          // Xe 1: TP PL Bắc (~6 WM + 25 Ecom PL) = ~31
+          { primaryDistrict: 'TP. Phủ Lý', storeFilter: s => s.lat > 20.537, ecomTarget: 20, label: 'Phủ Lý Bắc' },
+          // Xe 2: TP PL Nam (~6 WM + 25 Ecom PL) = ~31
+          { primaryDistrict: 'TP. Phủ Lý', storeFilter: s => s.lat <= 20.537, ecomTarget: null, label: 'Phủ Lý Nam' },
+          // Xe 3: TX Duy Tiên (7 WM + 20 Ecom DT) = 27
+          { primaryDistrict: 'TX. Duy Tiên', storeFilter: null, ecomTarget: null, label: 'Duy Tiên' },
+          // Xe 4: Kim Bảng + Thanh Liêm (4 WM + 14 Ecom) = 18
+          { primaryDistrict: 'H. Kim Bảng', storeFilter: null, ecomTarget: null, mergeWith: ['H. Thanh Liêm'], label: 'Kim Bảng + Thanh Liêm' },
+          // Xe 5: Lý Nhân + Bình Lục (8 WM + 25 Ecom) = 33
+          { primaryDistrict: 'H. Lý Nhân', storeFilter: null, ecomTarget: null, mergeWith: ['H. Bình Lục'], label: 'Lý Nhân + Bình Lục' },
+        ]
+      };
+    } else {
+      // KB 40 đơn/xe — 4 xe, mỗi xe ~37 đơn
+      return {
+        KHO_PL: [
+          // Xe 1: TP PL (12 WM + 28 Ecom) = 40
+          { primaryDistrict: 'TP. Phủ Lý', storeFilter: null, ecomTarget: 28, label: 'Phủ Lý' },
+          // Xe 2: TX Duy Tiên (7 WM + 20 Ecom) = 27 + overflow
+          { primaryDistrict: 'TX. Duy Tiên', storeFilter: null, ecomTarget: null, label: 'Duy Tiên' },
+          // Xe 3: Kim Bảng + Thanh Liêm (4 WM + 14 Ecom) = 18 + overflow
+          { primaryDistrict: 'H. Kim Bảng', storeFilter: null, ecomTarget: null, mergeWith: ['H. Thanh Liêm'], label: 'Kim Bảng + Thanh Liêm' },
+          // Xe 4: Lý Nhân + Bình Lục (8 WM + 25 Ecom) = 33
+          { primaryDistrict: 'H. Lý Nhân', storeFilter: null, ecomTarget: null, mergeWith: ['H. Bình Lục'], label: 'Lý Nhân + Bình Lục' },
+        ]
+      };
+    }
+  }
+  // ── VĨNH PHÚC TEMPLATES ──
+  if (currentProvince === 'vinhphuc') {
+    if (ordersPerTruck <= 30) {
+      return {
+        KHO_BX: [
+          { primaryDistrict: 'TP. Vĩnh Yên', storeFilter: s => s.lat > 21.315, ecomTarget: 15, label: 'Vĩnh Yên — Bắc' },
+          { primaryDistrict: 'TP. Vĩnh Yên', storeFilter: s => s.lat <= 21.315 && s.lat > 21.30, ecomTarget: 15, label: 'Vĩnh Yên — Trung tâm' },
+          { primaryDistrict: 'TP. Vĩnh Yên', storeFilter: s => s.lat <= 21.30, ecomTarget: null, label: 'Vĩnh Yên — Nam' },
+          { primaryDistrict: 'TP. Phúc Yên', storeFilter: s => s.lat > 21.25, ecomTarget: 20, label: 'Phúc Yên Bắc' },
+          { primaryDistrict: 'TP. Phúc Yên', storeFilter: s => s.lat <= 21.25, ecomTarget: null, label: 'Phúc Yên Nam' },
+          { primaryDistrict: 'H. Bình Xuyên', storeFilter: s => s.lat > 21.30, ecomTarget: 20, label: 'Bình Xuyên Bắc' },
+          { primaryDistrict: 'H. Bình Xuyên', storeFilter: s => s.lat <= 21.30, ecomTarget: null, label: 'Bình Xuyên Nam' },
+          { primaryDistrict: 'H. Yên Lạc', storeFilter: s => s.lat > 21.22, ecomTarget: 20, label: 'Yên Lạc Bắc' },
+          { primaryDistrict: 'H. Yên Lạc', storeFilter: s => s.lat <= 21.22, ecomTarget: null, label: 'Yên Lạc Nam' },
+        ],
+        KHO_TD: [
+          { primaryDistrict: 'H. Vĩnh Tường', storeFilter: s => s.lat > 21.27, ecomTarget: 15, label: 'Vĩnh Tường Bắc' },
+          { primaryDistrict: 'H. Vĩnh Tường', storeFilter: s => s.lat <= 21.27 && s.lat > 21.21, ecomTarget: 15, label: 'Vĩnh Tường Trung tâm' },
+          { primaryDistrict: 'H. Vĩnh Tường', storeFilter: s => s.lat <= 21.21, ecomTarget: null, label: 'Vĩnh Tường Nam' },
+          { primaryDistrict: 'H. Tam Dương', storeFilter: null, ecomTarget: null, label: 'Tam Dương' },
+          { primaryDistrict: 'H. Tam Đảo', storeFilter: null, ecomTarget: null, label: 'Tam Đảo' },
+          { primaryDistrict: 'H. Lập Thạch', storeFilter: null, ecomTarget: null, label: 'Lập Thạch' },
+          { primaryDistrict: 'H. Sông Lô', storeFilter: null, ecomTarget: null, label: 'Sông Lô' },
+          { primaryDistrict: 'H. Sông Lô', storeFilter: () => false, ecomTarget: null, mergeWith: ['H. Lập Thạch', 'H. Tam Dương'], label: 'Ecom Lập Thạch + TD' },
+        ]
+      };
+    } else {
+      // KB 40 đơn/xe VP — Kho BX: 6 xe | Kho TD: 5 xe | Tổng: 11 xe
+      // BX: 58WM + 237Ecom = 295 stops → 6 xe (~49/xe)
+      // TD: 49WM + 138Ecom = 187 stops → 5 xe (~37/xe)
+      return {
+        KHO_BX: [
+          // VY 22 WM + 97 Ecom → 3 xe
+          { primaryDistrict: 'TP. Vĩnh Yên', storeFilter: s => s.lat > 21.315, ecomTarget: 28, label: 'Vĩnh Yên Bắc' },
+          { primaryDistrict: 'TP. Vĩnh Yên', storeFilter: s => s.lat <= 21.315 && s.lat > 21.30, ecomTarget: 28, label: 'Vĩnh Yên Trung tâm' },
+          { primaryDistrict: 'TP. Vĩnh Yên', storeFilter: s => s.lat <= 21.30, ecomTarget: null, label: 'Vĩnh Yên Nam' },
+          // PY 12 WM + 48 Ecom → 1 xe
+          { primaryDistrict: 'TP. Phúc Yên', storeFilter: null, ecomTarget: 30, label: 'Phúc Yên' },
+          // BX 12 WM + 43 Ecom → 1 xe
+          { primaryDistrict: 'H. Bình Xuyên', storeFilter: null, ecomTarget: 30, label: 'Bình Xuyên' },
+          // YL 12 WM + 49 Ecom → 1 xe
+          { primaryDistrict: 'H. Yên Lạc', storeFilter: null, ecomTarget: 30, label: 'Yên Lạc' },
+        ],
+        KHO_TD: [
+          // VT 17 WM + 45 Ecom → 2 xe
+          { primaryDistrict: 'H. Vĩnh Tường', storeFilter: s => s.lat > 21.22, ecomTarget: 20, label: 'Vĩnh Tường Bắc' },
+          { primaryDistrict: 'H. Vĩnh Tường', storeFilter: s => s.lat <= 21.22, ecomTarget: null, label: 'Vĩnh Tường Nam' },
+          // TD 7WM + TĐ 7WM + 50 Ecom → 1 xe
+          { primaryDistrict: 'H. Tam Dương', storeFilter: null, ecomTarget: 20, mergeWith: ['H. Tam Đảo'], label: 'Tam Dương + Tam Đảo' },
+          // LT 9 WM + 26 Ecom → 1 xe
+          { primaryDistrict: 'H. Lập Thạch', storeFilter: null, ecomTarget: null, label: 'Lập Thạch' },
+          // SL 9 WM + 17 Ecom → 1 xe (gộp thêm ecom lân cận)
+          { primaryDistrict: 'H. Sông Lô', storeFilter: null, ecomTarget: null, mergeWith: ['H. Lập Thạch'], label: 'Sông Lô + Ecom LT' },
+        ]
+      };
+    }
+  }
+  // ── NAM ĐỊNH TEMPLATES (existing) ──
+  if (ordersPerTruck <= 30) {
+    // ── KỊCH BẢN 30 ĐƠN/XE ──
+    // Nhiều xe hơn, mỗi xe lộ trình ngắn, tải nhẹ → phục vụ nhanh
+    // Kho TP: 9 xe | Kho HH: 7 xe | Tổng: 16 xe
+    return {
+      KHO_TP: [
+        { primaryDistrict: 'TP. Nam Định', storeFilter: s => s.lat > 20.435, ecomTarget: 15, label: 'TP NĐ — Bắc (Hạ Long, Vị Xuyên)' },
+        { primaryDistrict: 'TP. Nam Định', storeFilter: s => s.lat <= 20.435 && s.lat > 20.425, ecomTarget: 15, label: 'TP NĐ — Trung tâm' },
+        { primaryDistrict: 'TP. Nam Định', storeFilter: s => s.lat <= 20.425 && s.lat > 20.415, ecomTarget: 15, label: 'TP NĐ — Năng Tĩnh, Văn Miếu' },
+        { primaryDistrict: 'TP. Nam Định', storeFilter: s => s.lat <= 20.415, ecomTarget: 15, label: 'TP NĐ — Phía Nam (Thành Nam)' },
+        { primaryDistrict: 'H. Ý Yên', storeFilter: null, ecomTarget: null, label: 'Ý Yên' },
+        { primaryDistrict: 'H. Vụ Bản', storeFilter: null, ecomTarget: null, label: 'Vụ Bản' },
+        { primaryDistrict: 'H. Nam Trực', storeFilter: s => s.lat > 20.34, ecomTarget: 20, label: 'Nam Trực — Bắc' },
+        { primaryDistrict: 'H. Nam Trực', storeFilter: s => s.lat <= 20.34, ecomTarget: null, label: 'Nam Trực — Nam' },
+        { primaryDistrict: 'H. Nam Trực', storeFilter: () => false, ecomTarget: null, mergeWith: ['H. Ý Yên', 'H. Vụ Bản'], label: 'Ecom Ý Yên + Vụ Bản' },
+      ],
+      KHO_HH: [
+        { primaryDistrict: 'H. Hải Hậu', storeFilter: s => s.lat > 20.19, ecomTarget: 20, label: 'Hải Hậu Bắc — TT Yên Định' },
+        { primaryDistrict: 'H. Hải Hậu', storeFilter: s => s.lat <= 20.19 && s.lat > 20.10, ecomTarget: 20, label: 'Hải Hậu — TT Cồn' },
+        { primaryDistrict: 'H. Hải Hậu', storeFilter: s => s.lat <= 20.10, ecomTarget: null, label: 'Hải Hậu Nam — Thịnh Long' },
+        { primaryDistrict: 'H. Nghĩa Hưng', storeFilter: s => s.lat > 20.15, ecomTarget: 20, label: 'Nghĩa Hưng Bắc' },
+        { primaryDistrict: 'H. Nghĩa Hưng', storeFilter: s => s.lat <= 20.15, ecomTarget: null, label: 'Nghĩa Hưng Nam' },
+        { primaryDistrict: 'H. Giao Thủy', storeFilter: null, ecomTarget: null, mergeWith: ['H. Xuân Trường'], label: 'Giao Thủy + Xuân Trường' },
+        { primaryDistrict: 'H. Trực Ninh', storeFilter: null, ecomTarget: null, mergeWith: ['H. Xuân Trường'], label: 'Trực Ninh + Xuân Trường' },
+      ]
+    };
+  } else {
+    // ── KỊCH BẢN 40 ĐƠN/XE ──
+    // Ít xe hơn, mỗi xe chở nhiều, lộ trình dài hơn → tối ưu chi phí
+    // Kho TP: 6 xe | Kho HH: 5 xe | Tổng: 11 xe
+    return {
+      KHO_TP: [
+        // Xe 1: TP NĐ Bắc (~8 WM + 25 Ecom TP) = ~33
+        { primaryDistrict: 'TP. Nam Định', storeFilter: s => s.lat > 20.435, ecomTarget: 25, label: 'TP NĐ — Phía Bắc' },
+        // Xe 2: TP NĐ Trung tâm (~8 WM + 25 Ecom TP) = ~33
+        { primaryDistrict: 'TP. Nam Định', storeFilter: s => s.lat <= 20.435 && s.lat > 20.42, ecomTarget: 25, label: 'TP NĐ — Trung tâm' },
+        // Xe 3: TP NĐ Nam + Mỹ Lộc (~10 WM + Ecom) = ~35
+        { primaryDistrict: 'TP. Nam Định', storeFilter: s => s.lat <= 20.42, ecomTarget: null, mergeWith: ['H. Mỹ Lộc'], label: 'TP NĐ Nam + Mỹ Lộc' },
+        // Xe 4: Ý Yên (6 WM + Ecom ÝY) — riêng, không ghép VB
+        { primaryDistrict: 'H. Ý Yên', storeFilter: null, ecomTarget: null, label: 'Ý Yên' },
+        // Xe 5: Vụ Bản (4 WM + Ecom VB) — riêng, không ghép NT
+        { primaryDistrict: 'H. Vụ Bản', storeFilter: null, ecomTarget: null, label: 'Vụ Bản' },
+        // Xe 6: Nam Trực (5 WM + Ecom NT) — chạy gọn 1 huyện
+        { primaryDistrict: 'H. Nam Trực', storeFilter: null, ecomTarget: null, label: 'Nam Trực' },
+      ],
+      KHO_HH: [
+        // Xe 1: Hải Hậu Bắc (5 WM + 32 Ecom HH) = 37
+        { primaryDistrict: 'H. Hải Hậu', storeFilter: s => s.lat > 20.19, ecomTarget: 32, label: 'Hải Hậu Bắc' },
+        // Xe 2: Hải Hậu Nam (4 WM + 33 Ecom HH) = 37
+        { primaryDistrict: 'H. Hải Hậu', storeFilter: s => s.lat <= 20.19, ecomTarget: null, label: 'Hải Hậu Nam' },
+        // Xe 3: Nghĩa Hưng (8 WM + 30 Ecom NH) = 38
+        { primaryDistrict: 'H. Nghĩa Hưng', storeFilter: null, ecomTarget: 30, label: 'Nghĩa Hưng' },
+        // Xe 4: Giao Thủy + Xuân Trường (9 WM + 29 Ecom) = 38
+        { primaryDistrict: 'H. Giao Thủy', storeFilter: null, ecomTarget: null, mergeWith: ['H. Xuân Trường'], label: 'Giao Thủy + Xuân Trường' },
+        // Xe 5: Trực Ninh + overflow (4 WM + Ecom lân cận) = ~35
+        { primaryDistrict: 'H. Trực Ninh', storeFilter: null, ecomTarget: null, mergeWith: ['H. Nghĩa Hưng', 'H. Xuân Trường'], label: 'Trực Ninh + vùng lân cận' },
+      ]
+    };
+  }
+}
+
+// ═══════════════════════════════════════════════════
+// ROUTE DESIGN — OPTIMIZED
+// Nguyên tắc: Mỗi xe chở CẢ Winmart + Ecom
+//             Ưu tiên 1 huyện/xe, gộp huyện lân cận nếu cần
+//             Đảm bảo ≤ 1900kg và ≤ 12 tiếng
+// ═══════════════════════════════════════════════════
+function designRoutes(ordersPerTruck) {
+  const routes = [];
+  const pd = getProvinceData();
+  let adjacency;
+  if (currentProvince === 'vinhphuc') {
+    adjacency = {
+      'TP. Vĩnh Yên': ['H. Bình Xuyên', 'H. Yên Lạc', 'H. Tam Dương'],
+      'TP. Phúc Yên': ['H. Bình Xuyên'],
+      'H. Bình Xuyên': ['TP. Vĩnh Yên', 'TP. Phúc Yên', 'H. Tam Đảo', 'H. Tam Dương'],
+      'H. Yên Lạc': ['TP. Vĩnh Yên', 'H. Vĩnh Tường', 'H. Bình Xuyên'],
+      'H. Vĩnh Tường': ['H. Yên Lạc', 'H. Tam Dương', 'H. Lập Thạch'],
+      'H. Tam Dương': ['TP. Vĩnh Yên', 'H. Bình Xuyên', 'H. Tam Đảo', 'H. Lập Thạch', 'H. Vĩnh Tường'],
+      'H. Tam Đảo': ['H. Bình Xuyên', 'H. Tam Dương'],
+      'H. Lập Thạch': ['H. Tam Dương', 'H. Sông Lô', 'H. Vĩnh Tường'],
+      'H. Sông Lô': ['H. Lập Thạch'],
+    };
+  } else if (currentProvince === 'ninhbinh') {
+    adjacency = {
+      'H. Nho Quan': ['H. Gia Viễn', 'TP. Tam Điệp', 'H. Yên Thủy (HB)', 'H. Lạc Thủy (HB)'],
+      'H. Gia Viễn': ['H. Nho Quan', 'H. Hoa Lư', 'TP. Tam Điệp'],
+      'TP. Tam Điệp': ['H. Nho Quan', 'H. Gia Viễn', 'H. Hoa Lư'],
+      'H. Hoa Lư': ['H. Gia Viễn', 'TP. Tam Điệp', 'TP. Ninh Bình', 'H. Yên Khánh'],
+      'TP. Ninh Bình': ['H. Hoa Lư', 'H. Yên Khánh', 'H. Kim Sơn'],
+      'H. Yên Khánh': ['TP. Ninh Bình', 'H. Hoa Lư', 'H. Yên Mô', 'H. Kim Sơn'],
+      'H. Yên Mô': ['H. Yên Khánh', 'H. Kim Sơn'],
+      'H. Kim Sơn': ['TP. Ninh Bình', 'H. Yên Khánh', 'H. Yên Mô'],
+      'H. Yên Thủy (HB)': ['H. Nho Quan', 'H. Lạc Thủy (HB)'],
+      'H. Lạc Thủy (HB)': ['H. Yên Thủy (HB)', 'H. Nho Quan'],
+    };
+  } else if (currentProvince === 'hanam') {
+    adjacency = {
+      'TP. Phủ Lý': ['H. Kim Bảng', 'H. Thanh Liêm', 'TX. Duy Tiên', 'H. Bình Lục'],
+      'TX. Duy Tiên': ['TP. Phủ Lý', 'H. Kim Bảng', 'H. Lý Nhân'],
+      'H. Kim Bảng': ['TP. Phủ Lý', 'TX. Duy Tiên', 'H. Thanh Liêm'],
+      'H. Thanh Liêm': ['TP. Phủ Lý', 'H. Kim Bảng', 'H. Bình Lục'],
+      'H. Lý Nhân': ['TX. Duy Tiên', 'H. Bình Lục'],
+      'H. Bình Lục': ['TP. Phủ Lý', 'H. Thanh Liêm', 'H. Lý Nhân'],
+    };
+  } else {
+    adjacency = {
+      'TP. Nam Định': ['H. Mỹ Lộc', 'H. Vụ Bản', 'H. Nam Trực'],
+      'H. Mỹ Lộc': ['TP. Nam Định', 'H. Vụ Bản'],
+      'H. Ý Yên': ['H. Vụ Bản', 'H. Mỹ Lộc'],
+      'H. Vụ Bản': ['TP. Nam Định', 'H. Mỹ Lộc', 'H. Ý Yên', 'H. Nam Trực'],
+      'H. Nam Trực': ['TP. Nam Định', 'H. Vụ Bản', 'H. Trực Ninh'],
+      'H. Trực Ninh': ['H. Nam Trực', 'H. Xuân Trường', 'H. Nghĩa Hưng'],
+      'H. Nghĩa Hưng': ['H. Trực Ninh', 'H. Hải Hậu'],
+      'H. Hải Hậu': ['H. Nghĩa Hưng', 'H. Xuân Trường', 'H. Trực Ninh'],
+      'H. Xuân Trường': ['H. Trực Ninh', 'H. Hải Hậu', 'H. Giao Thủy'],
+      'H. Giao Thủy': ['H. Xuân Trường', 'H. Hải Hậu']
+    };
+  }
+
+  const ROUTE_TEMPLATES = getRouteTemplates(ordersPerTruck);
+
+  const whIds = Object.keys(pd.warehouseDistricts);
+  whIds.forEach(whId => {
+    const wh = pd.warehouses.find(w => w.id === whId);
+    const districts = pd.warehouseDistricts[whId];
+    const allStores = getStoresByWarehouse(whId);
+    const templates = ROUTE_TEMPLATES[whId];
+
+    const assigned = new Set();
+    const assignedEcom = {};
+    districts.forEach(d => { assignedEcom[d] = 0; });
+
+    const districtStoresMap = {};
+    districts.forEach(d => { districtStoresMap[d] = allStores.filter(s => s.district === d); });
+    const districtEcomMap = {};
+    districts.forEach(d => { districtEcomMap[d] = pd.ecomByDistrict[d] ? pd.ecomByDistrict[d].totalOrders : 0; });
+
+    templates.forEach((tmpl, tIdx) => {
+      const routeStores = [];
+      const routeDistricts = new Set();
+      let routeWeight = 0;
+      let routeEcom = 0;
+      let routeEcomDistricts = {};
+
+      // 1) Add Winmart stores from primary district
+      const primaryStores = districtStoresMap[tmpl.primaryDistrict] || [];
+      const availableStores = primaryStores.filter(s => !assigned.has(s.id));
+      const filteredStores = tmpl.storeFilter ? availableStores.filter(tmpl.storeFilter) : availableStores;
+
+      for (const store of filteredStores) {
+        if (routeWeight + WINMART_WEIGHT > TRUCK_CAPACITY) break;
+        if (routeStores.length + routeEcom >= ordersPerTruck) break;
+        routeStores.push(store);
+        assigned.add(store.id);
+        routeWeight += WINMART_WEIGHT;
+        routeDistricts.add(store.district);
+      }
+
+      // 2) Add Winmart stores from merge districts
+      if (tmpl.mergeWith) {
+        for (const mergeD of tmpl.mergeWith) {
+          const mergeStores = (districtStoresMap[mergeD] || []).filter(s => !assigned.has(s.id));
+          for (const store of mergeStores) {
+            if (routeWeight + WINMART_WEIGHT > TRUCK_CAPACITY) break;
+            if (routeStores.length + routeEcom >= ordersPerTruck) break;
+            routeStores.push(store);
+            assigned.add(store.id);
+            routeWeight += WINMART_WEIGHT;
+            routeDistricts.add(store.district);
+          }
+        }
+      }
+
+      // 3) Add Ecom from primary district
+      const ecomAvailPrimary = districtEcomMap[tmpl.primaryDistrict] - assignedEcom[tmpl.primaryDistrict];
+      if (ecomAvailPrimary > 0) {
+        let canAdd;
+        if (tmpl.ecomTarget !== null && tmpl.ecomTarget !== undefined) {
+          canAdd = Math.min(tmpl.ecomTarget, ecomAvailPrimary, Math.floor((TRUCK_CAPACITY - routeWeight) / ECOM_WEIGHT), Math.max(0, ordersPerTruck - routeStores.length - routeEcom));
+        } else {
+          canAdd = Math.min(ecomAvailPrimary, Math.floor((TRUCK_CAPACITY - routeWeight) / ECOM_WEIGHT), Math.max(0, ordersPerTruck - routeStores.length - routeEcom));
+        }
+        if (canAdd > 0) {
+          routeEcom += canAdd;
+          assignedEcom[tmpl.primaryDistrict] += canAdd;
+          routeDistricts.add(tmpl.primaryDistrict);
+          routeEcomDistricts[tmpl.primaryDistrict] = canAdd;
+        }
+      }
+
+      // 4) Add Ecom from merge districts (fill remaining capacity)
+      if (tmpl.mergeWith) {
+        for (const mergeD of tmpl.mergeWith) {
+          const mergeEcomAvail = districtEcomMap[mergeD] - assignedEcom[mergeD];
+          if (mergeEcomAvail > 0) {
+            const canAdd = Math.min(mergeEcomAvail, Math.floor((TRUCK_CAPACITY - routeWeight - routeEcom * ECOM_WEIGHT) / ECOM_WEIGHT), Math.max(0, ordersPerTruck - routeStores.length - routeEcom));
+            if (canAdd > 0) {
+              routeEcom += canAdd;
+              assignedEcom[mergeD] += canAdd;
+              routeDistricts.add(mergeD);
+              routeEcomDistricts[mergeD] = (routeEcomDistricts[mergeD] || 0) + canAdd;
+            }
+          }
+        }
+      }
+
+      // 5) Calculate route distance & time
+      let totalDist = 0;
+      const sortedStores = [...routeStores].sort((a, b) => {
+        const da = haversine(wh.lat, wh.lng, a.lat, a.lng);
+        const db = haversine(wh.lat, wh.lng, b.lat, b.lng);
+        return da - db;
+      });
+
+      // Nearest-neighbor chain for distance
+      let prevLat = wh.lat, prevLng = wh.lng;
+      sortedStores.forEach(s => {
+        const d = haversine(prevLat, prevLng, s.lat, s.lng);
+        totalDist += d;
+        prevLat = s.lat; prevLng = s.lng;
+      });
+      // Ecom travel: estimate as average 2km between Ecom drops
+      totalDist += routeEcom * 1.5;
+      // Return to warehouse
+      if (sortedStores.length > 0) {
+        totalDist += haversine(prevLat, prevLng, wh.lat, wh.lng);
+      }
+
+      const cityDistrict = currentProvince === 'vinhphuc' ? 'TP. Vĩnh Yên' : currentProvince === 'hanam' ? 'TP. Phủ Lý' : currentProvince === 'ninhbinh' ? 'TP. Ninh Bình' : 'TP. Nam Định';
+      const isCity = routeDistricts.has(cityDistrict);
+      const avgSpeed = isCity ? SPEED_CITY : SPEED_RURAL;
+      const travelTime = (totalDist / avgSpeed) * 60;
+      const serviceTime = routeStores.length * WINMART_TIME + routeEcom * ECOM_TIME;
+      const totalTime = travelTime + serviceTime;
+
+      const totalWeight = routeStores.length * WINMART_WEIGHT + routeEcom * ECOM_WEIGHT;
+      const withinTime = totalTime <= WORKING_MINUTES;
+      const withinWeight = totalWeight <= TRUCK_CAPACITY;
+
+      routes.push({
+        warehouse: whId,
+        warehouseName: wh.name,
+        routeLabel: tmpl.label,
+        districts: [...routeDistricts],
+        stores: routeStores,
+        ecomOrders: routeEcom,
+        ecomDistricts: routeEcomDistricts,
+        totalStops: routeStores.length + routeEcom,
+        totalWeight,
+        totalDistance: Math.round(totalDist * 10) / 10,
+        totalTime: Math.round(totalTime),
+        withinTime,
+        withinWeight,
+        color: pd.districtColors[tmpl.primaryDistrict] || '#00D4FF'
+      });
+    });
+
+    // ── Distribute any remaining unassigned Ecom to lightest routes ──
+    // Rule: Only assign to routes already covering that district or adjacent
+    // Rule: Max 2 districts per route, respect 12h time limit
+    districts.forEach(d => {
+      let remaining = districtEcomMap[d] - assignedEcom[d];
+      if (remaining <= 0) return;
+      const whRoutes = routes.filter(r => r.warehouse === whId);
+      whRoutes.sort((a, b) => a.totalStops - b.totalStops);
+      for (const route of whRoutes) {
+        if (remaining <= 0) break;
+        // Only add if route already has this district, or it's adjacent and route has ≤ 2 districts
+        const routeHasDistrict = route.districts.includes(d);
+        const routeAdjacentToDistrict = route.districts.some(rd => (adjacency[rd] || []).includes(d));
+        const wouldExceedDistrictLimit = !routeHasDistrict && route.districts.length >= 2;
+        if (!routeHasDistrict && (!routeAdjacentToDistrict || wouldExceedDistrictLimit)) continue;
+        // Check time limit — don't overflow past 12h
+        if (route.totalTime >= WORKING_MINUTES) continue;
+        const timeLeft = WORKING_MINUTES - route.totalTime;
+        const maxByTime = Math.floor(timeLeft / (ECOM_TIME + 1.5 / SPEED_RURAL * 60));
+        const canAdd = Math.min(remaining, Math.floor((TRUCK_CAPACITY - route.totalWeight) / ECOM_WEIGHT), Math.max(0, maxByTime));
+        if (canAdd > 0) {
+          route.ecomOrders += canAdd;
+          route.ecomDistricts[d] = (route.ecomDistricts[d] || 0) + canAdd;
+          route.totalStops += canAdd;
+          route.totalWeight += canAdd * ECOM_WEIGHT;
+          route.totalTime += canAdd * ECOM_TIME;
+          route.totalDistance += canAdd * 1.5;
+          if (!route.districts.includes(d)) route.districts.push(d);
+          remaining -= canAdd;
+          assignedEcom[d] += canAdd;
+        }
+      }
+    });
+
+    // ── Also assign any remaining unassigned WM stores (edge cases) ──
+    const unassignedStores = allStores.filter(s => !assigned.has(s.id));
+    if (unassignedStores.length > 0) {
+      const whRoutes = routes.filter(r => r.warehouse === whId);
+      whRoutes.sort((a, b) => a.totalStops - b.totalStops);
+      for (const store of unassignedStores) {
+        for (const route of whRoutes) {
+          // Only assign if route covers this district or adjacent, max 2 districts
+          const hasDistrict = route.districts.includes(store.district);
+          const isAdjacent = route.districts.some(rd => (adjacency[rd] || []).includes(store.district));
+          if (!hasDistrict && (!isAdjacent || route.districts.length >= 2)) continue;
+          if (route.totalWeight + WINMART_WEIGHT <= TRUCK_CAPACITY && route.totalTime + WINMART_TIME <= WORKING_MINUTES) {
+            route.stores.push(store);
+            assigned.add(store.id);
+            route.totalStops += 1;
+            route.totalWeight += WINMART_WEIGHT;
+            route.totalTime += WINMART_TIME;
+            const d = haversine(wh.lat, wh.lng, store.lat, store.lng);
+            route.totalDistance += d * 2;
+            if (!route.districts.includes(store.district)) route.districts.push(store.district);
+            break;
+          }
+        }
+      }
+    }
+
+    // ── Recalculate time constraints ──
+    routes.filter(r => r.warehouse === whId).forEach(r => {
+      r.withinTime = r.totalTime <= WORKING_MINUTES;
+      r.withinWeight = r.totalWeight <= TRUCK_CAPACITY;
+    });
+  });
+
+  return routes;
+}
+
+// ═══════════════════════════════════════════════════
+// DISTANCE MATRIX
+// ═══════════════════════════════════════════════════
+function calculateDistanceMatrix() {
+  const matrix = {};
+  const pd = getProvinceData();
+  pd.warehouses.forEach(wh => {
+    const stores = getStoresByWarehouse(wh.id);
+    matrix[wh.id] = stores.map(s => ({
+      store: s,
+      distance: Math.round(haversine(wh.lat, wh.lng, s.lat, s.lng) * 100) / 100
+    })).sort((a,b) => a.distance - b.distance);
+  });
+  return matrix;
+}
+
+function renderDistances() {
+  const panel = document.getElementById('panel-distances');
+  const matrix = calculateDistanceMatrix();
+  const pd = getProvinceData();
+  let html = '';
+
+  pd.warehouses.forEach(wh => {
+    const data = matrix[wh.id];
+    if (!data || data.length === 0) return;
+    const maxD = Math.max(...data.map(d => d.distance));
+    const avgD = data.reduce((sum, d) => sum + d.distance, 0) / data.length;
+    html += `
+    <div class="card fade-in-up">
+      <div class="card-title"><span style="width:10px;height:10px;border-radius:50%;background:${wh.color};box-shadow:0 0 8px ${wh.color};"></span> ${wh.name}</div>
+      <div style="margin-bottom:10px;">
+        <div class="summary-row"><span class="label">Xa nhất</span><span class="value" style="color:var(--red)">${maxD.toFixed(2)} km</span></div>
+        <div class="summary-row"><span class="label">Trung bình</span><span class="value" style="color:var(--yellow)">${avgD.toFixed(2)} km</span></div>
+        <div class="summary-row"><span class="label">Số cửa hàng</span><span class="value">${data.length}</span></div>
+      </div>
+      <div class="dist-table-wrap" style="max-height:400px; overflow-y:auto;">
+        <table class="dist-table">
+          <thead><tr><th>#</th><th>Cửa hàng</th><th>Huyện</th><th style="text-align:right">Km</th></tr></thead>
+          <tbody>
+            ${data.map((d, i) => {
+              const cls = d.distance < 10 ? 'close' : d.distance < 25 ? 'medium' : 'far';
+              return `<tr>
+                <td style="color:var(--text-dim)">${i+1}</td>
+                <td class="store-name" title="${d.store.name}">${d.store.name}</td>
+                <td style="color:var(--text-dim); font-size:10px;">${d.store.district}</td>
+                <td class="dist-val ${cls}">${d.distance.toFixed(2)}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+  });
+
+  panel.innerHTML = html;
+}
+
+// ═══════════════════════════════════════════════════
+// UI: TAB SWITCHING
+// ═══════════════════════════════════════════════════
+function switchTab(tabId) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + tabId));
+}
+
+// ═══════════════════════════════════════════════════
+// UI: DASHBOARD PANEL (Requirement 1)
+// ═══════════════════════════════════════════════════
+function renderDashboard() {
+  const pd = getProvinceData();
+  const r = calculateTrucks(currentScenario);
+  const whIds = Object.keys(pd.warehouseDistricts);
+  const total = { stores: 0, ecom: 0, trucks: 0, weight: 0, deliveries: 0 };
+  whIds.forEach(whId => {
+    total.stores += r[whId].stores;
+    total.ecom += r[whId].ecomOrders;
+    total.trucks += r[whId].trucksNeeded;
+    total.weight += r[whId].totalWeight;
+    total.deliveries += r[whId].totalDeliveries;
+  });
+
+  let whCardsHtml = '';
+  whIds.forEach((whId, idx) => {
+    const wh = pd.warehouses.find(w => w.id === whId);
+    whCardsHtml += renderWarehouseCard(whId, r[whId], wh.color);
+  });
+
+  document.getElementById('panel-dashboard').innerHTML = `
+    <div class="scenario-toggle">
+      <button class="scenario-btn ${currentScenario===30?'active':''}" onclick="setScenario(30)">📦 30 đơn/xe</button>
+      <button class="scenario-btn ${currentScenario===40?'active':''}" onclick="setScenario(40)">📦 40 đơn/xe</button>
+    </div>
+
+    <div class="card fade-in-up">
+      <div class="card-title"><span class="icon">🚛</span> Tổng quan hệ thống</div>
+      <div class="stat-grid">
+        <div class="stat-box">
+          <div class="stat-value">${total.trucks}</div>
+          <div class="stat-label">Xe cần thiết</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value red">${total.stores}</div>
+          <div class="stat-label">Cửa hàng Winmart</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value yellow">${formatNum(total.ecom)}</div>
+          <div class="stat-label">Đơn Ecom T5</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value teal">${formatNum(total.weight)}</div>
+          <div class="stat-label">Tổng KG</div>
+        </div>
+        <div class="stat-box stat-wide">
+          <div class="stat-value orange">${formatNum(total.deliveries)}</div>
+          <div class="stat-label">Tổng điểm giao (Winmart + Ecom)</div>
+        </div>
+      </div>
+    </div>
+
+    ${whCardsHtml}
+
+    <div class="card fade-in-up">
+      <div class="card-title"><span class="icon">⚙️</span> Thông số tính toán</div>
+      <div style="font-size:11px; color:var(--text-dim); line-height:1.8;">
+        <div>🔹 Trọng tải xe: <strong style="color:var(--text)">${formatNum(TRUCK_CAPACITY)} kg</strong></div>
+        <div>🔹 Winmart: <strong style="color:var(--text)">${WINMART_WEIGHT} kg/điểm</strong>, ${Math.round(WINMART_TIME)} phút/điểm</div>
+        <div>🔹 Ecom: <strong style="color:var(--text)">${ECOM_WEIGHT} kg/đơn</strong>, ${ECOM_TIME} phút/đơn</div>
+        <div>🔹 Giờ làm: <strong style="color:var(--text)">7:00 — 19:00</strong> (${WORKING_HOURS}h)</div>
+        <div>🔹 Tốc độ: Nội thành ${SPEED_CITY} km/h, Ngoại thành ${SPEED_RURAL} km/h</div>
+      </div>
+    </div>
+
+    ${renderScenarioComparison(pd)}
+  `;
+}
+
+function renderScenarioComparison(pd) {
+  const trucks30 = getFixedTrucks(30);
+  const trucks40 = getFixedTrucks(40);
+  const whIds = Object.keys(pd.warehouseDistricts);
+  
+  // Build warehouse breakdown text
+  const wh30Text = whIds.map(id => {
+    const wh = pd.warehouses.find(w => w.id === id);
+    return wh.name.replace('Kho ','') + ': ' + trucks30[id];
+  }).join(', ');
+  const total30 = whIds.reduce((s, id) => s + trucks30[id], 0);
+  
+  const wh40Text = whIds.map(id => {
+    const wh = pd.warehouses.find(w => w.id === id);
+    return wh.name.replace('Kho ','') + ': ' + trucks40[id];
+  }).join(', ');
+  const total40 = whIds.reduce((s, id) => s + trucks40[id], 0);
+  
+  // Build dynamic reason block for ANY province with KB40 adjustments
+  let reasonHtml = '';
+  const totalEcom = Object.values(pd.ecomByDistrict).reduce((s,d) => s + d.totalOrders, 0);
+  const totalStops = pd.stores.length + totalEcom;
+  const naiveTrucks = Math.ceil(totalStops / 40);
+
+  // Only show reason if actual KB40 trucks > naive calculation
+  if (total40 > naiveTrucks || total40 !== total30) {
+    const whBreakdowns = whIds.map(id => {
+      const wh = pd.warehouses.find(w => w.id === id);
+      const districts = pd.warehouseDistricts[id];
+      const whStores = pd.stores.filter(s => districts.includes(s.district)).length;
+      const whEcom = districts.reduce((s,d) => s + (pd.ecomByDistrict[d]?.totalOrders||0), 0);
+      const whTotal = whStores + whEcom;
+      const trucks40Count = trucks40[id];
+      const trucks30Count = trucks30[id];
+      const perTruck40 = Math.round(whTotal / trucks40Count);
+      const naiveCount = Math.ceil(whTotal / 40);
+      const emoji = trucks40Count > naiveCount ? '🔴' : '🟢';
+      const statusColor = trucks40Count > naiveCount ? 'var(--red)' : 'var(--teal)';
+
+      let explanation = `→ ${perTruck40} đơn/xe — phù hợp mục tiêu`;
+      if (trucks40Count > naiveCount) {
+        const oldPerTruck = Math.round(whTotal / naiveCount);
+        explanation = `→ ${perTruck40} đơn/xe. Nếu chỉ ${naiveCount} xe → ${oldPerTruck} đơn/xe <span style="color:var(--red)">vượt 12h</span>`;
+      }
+
+      return `
+          <div>${emoji} <strong style="color:var(--text)">${wh.name}: ${trucks40Count} xe</strong> — ${whStores} WM + ${whEcom} Ecom = <strong style="color:${statusColor}">${whTotal} điểm</strong></div>
+          <div style="padding-left:16px;">${explanation}</div>`;
+    }).join('');
+
+    // Diff summary
+    const diff40vs30 = total30 - total40;
+    const savedText = diff40vs30 > 0
+      ? `✓ Tiết kiệm ${diff40vs30} xe so với KB30 (${total30} → ${total40} xe)`
+      : `⚠ Số xe bằng KB30 — ưu tiên chất lượng dịch vụ`;
+
+    reasonHtml = `
+      <div style="padding:10px;background:rgba(255,255,255,0.03);border-radius:10px;margin-top:8px;border-left:3px solid var(--yellow);">
+        <div style="font-weight:700;color:var(--yellow);margin-bottom:6px;">📊 Lý do phân bổ xe KB40</div>
+        <div style="color:var(--text-dim); font-size:10px; line-height:1.8;">
+          ${whBreakdowns}
+          <div style="margin-top:6px; color:var(--teal);">✓ Mỗi xe chạy tối đa 1-2 huyện, kết hợp WM + Ecom</div>
+          <div style="color:var(--teal);">${savedText}</div>
+        </div>
+      </div>`;
+  }
+  
+  return `
+    <div class="card fade-in-up">
+      <div class="card-title"><span class="icon">🔄</span> So sánh 2 kịch bản</div>
+      <div style="font-size:11px; line-height:1.7;">
+        <div style="padding:10px;background:rgba(0,212,255,0.06);border-radius:10px;margin-bottom:8px;border-left:3px solid var(--cyan);">
+          <div style="font-weight:700;color:var(--cyan);margin-bottom:4px;">📦 KB 30 đơn/xe — Tối ưu chất lượng</div>
+          <div style="color:var(--text-dim);">• <strong style="color:var(--text)">${total30} xe</strong> (${wh30Text})</div>
+          <div style="color:var(--text-dim);">• Mỗi xe ~${Math.round(pd.stores.length * 1.5 / total30 + Object.values(pd.ecomByDistrict).reduce((s,d)=>s+d.totalOrders,0)/total30)} đơn, lộ trình ngắn, phục vụ nhanh</div>
+          <div style="color:var(--text-dim);">• Phù hợp khi cần giao đúng giờ, ưu tiên SLA</div>
+          <div style="color:var(--text-dim);">• Chi phí vận hành <strong style="color:var(--red)">cao hơn</strong></div>
+        </div>
+        <div style="padding:10px;background:rgba(255,136,0,0.06);border-radius:10px;border-left:3px solid var(--orange);">
+          <div style="font-weight:700;color:var(--orange);margin-bottom:4px;">📦 KB 40 đơn/xe — Tối ưu chi phí</div>
+          <div style="color:var(--text-dim);">• <strong style="color:var(--text)">${total40} xe</strong> (${wh40Text})</div>
+          <div style="color:var(--text-dim);">• Mỗi xe ~${Math.round(pd.stores.length * 1.5 / total40 + Object.values(pd.ecomByDistrict).reduce((s,d)=>s+d.totalOrders,0)/total40)} đơn, tải cao hơn</div>
+          <div style="color:var(--text-dim);">• Phù hợp khi cần tiết kiệm xe, giảm chi phí</div>
+          <div style="color:var(--text-dim);">• Chi phí vận hành <strong style="color:var(--teal)">thấp hơn</strong></div>
+        </div>
+        ${reasonHtml}
+      </div>
+    </div>
+  `;
+}
+
+function renderWarehouseCard(whId, data, color) {
+  const wh = getProvinceData().warehouses.find(w => w.id === whId);
+  const pct = Math.round((data.totalWeight / (data.trucksNeeded * TRUCK_CAPACITY)) * 100);
+  return `
+    <div class="card fade-in-up">
+      <div class="card-title">
+        <span style="width:10px;height:10px;border-radius:50%;background:${color};box-shadow:0 0 8px ${color};"></span>
+        ${wh.name}
+      </div>
+      <div class="stat-grid">
+        <div class="stat-box">
+          <div class="stat-value" style="background:linear-gradient(135deg,${color},#fff);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">${data.trucksNeeded}</div>
+          <div class="stat-label">Xe cần thiết</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value teal">${data.stores}</div>
+          <div class="stat-label">Winmart</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value yellow">${data.ecomOrders}</div>
+          <div class="stat-label">Đơn Ecom</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value purple">${formatNum(data.totalWeight)}</div>
+          <div class="stat-label">Tổng KG</div>
+        </div>
+      </div>
+      <div style="margin-top:12px; font-size:11px; color:var(--text-dim);">
+        <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
+          <span>Tải trọng sử dụng</span>
+          <span style="color:var(--text); font-weight:600;">${pct}%</span>
+        </div>
+        <div class="progress-bar">
+          <div class="progress-fill" style="width:${pct}%; background:linear-gradient(90deg,${color},var(--teal));"></div>
+        </div>
+      </div>
+      <div style="margin-top:10px; font-size:10px; color:var(--text-dim);">
+        TB/xe: <strong style="color:var(--text)">${data.avgDeliveriesPerTruck}</strong> đơn · <strong style="color:var(--text)">${formatNum(data.avgWeightPerTruck)}</strong> kg · <strong style="color:var(--text)">${Math.floor(data.avgTimePerTruck/60)}h${data.avgTimePerTruck%60}p</strong>
+      </div>
+    </div>
+  `;
+}
+
+function setScenario(n) {
+  currentScenario = n;
+  allRoutes = designRoutes(n);
+  renderDashboard();
+  renderRoutes();
+}
+
+function renderRoutes() {
+  const panel = document.getElementById('panel-routes');
+  const pd = getProvinceData();
+  const whIds = Object.keys(pd.warehouseDistricts);
+
+  let html = `
+    <div class="card" style="padding:12px 14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:12px; font-weight:600;">Tổng: <span style="color:var(--cyan)">${allRoutes.length} tuyến</span></span>
+        <span style="font-size:10px; color:var(--text-dim);">Kịch bản ${currentScenario} đơn/xe</span>
+      </div>
+      <button onclick="clearRouteHighlight()" style="margin-top:8px;width:100%;padding:8px;border:1px solid rgba(255,107,107,0.3);border-radius:8px;background:rgba(255,107,107,0.08);color:var(--red);font-family:inherit;font-size:11px;font-weight:600;cursor:pointer;transition:all 0.3s;">✕ Bỏ chọn tất cả tuyến</button>
+    </div>
+  `;
+
+  whIds.forEach((whId, whIdx) => {
+    const wh = pd.warehouses.find(w => w.id === whId);
+    const whRoutes = allRoutes.filter(r => r.warehouse === whId);
+    const tagClass = whIdx === 0 ? 'kho-tp' : 'kho-hh';
+    html += `<div class="section-label" style="color:${wh.color};">● ${wh.name} — ${whRoutes.length} tuyến</div>`;
+    whRoutes.forEach((route, i) => {
+      const globalIdx = allRoutes.indexOf(route);
+      html += renderRouteCard(route, globalIdx, i + 1, tagClass);
+    });
+  });
+
+  panel.innerHTML = html;
+}
+
+function renderRouteCard(route, globalIdx, num, tagClass) {
+  const timeH = Math.floor(route.totalTime / 60);
+  const timeM = route.totalTime % 60;
+  const sel = selectedRouteIdx === globalIdx ? 'selected' : '';
+  return `
+    <div class="route-card ${sel}" onclick="selectRoute(${globalIdx})" style="--route-color:${route.color}">
+      <div class="route-num">
+        <span>XE ${num}: ${route.routeLabel || ''}</span>
+        <span class="route-tag ${tagClass}">${route.warehouseName}</span>
+      </div>
+      <div class="route-districts">${route.districts.join(' · ')}</div>
+      <div class="route-stats">
+        <div class="route-stat">🏪 <span class="val">${route.stores.length}</span> WM</div>
+        <div class="route-stat">📦 <span class="val">${route.ecomOrders}</span> Ecom</div>
+        <div class="route-stat">📏 <span class="val">${route.totalDistance}</span> km</div>
+        <div class="route-stat">⏱ <span class="val">${timeH}h${timeM>0?timeM+'p':''}</span></div>
+        <div class="route-stat">⚖️ <span class="val">${formatNum(route.totalWeight)}</span> kg</div>
+      </div>
+      <div style="margin-top:8px; display:flex; gap:6px;">
+        <span style="font-size:9px; padding:2px 8px; border-radius:8px; background:${route.withinTime?'rgba(78,205,196,0.15)':'rgba(255,107,107,0.15)'}; color:${route.withinTime?'var(--teal)':'var(--red)'}; font-weight:600;">${route.withinTime?'✓ Thời gian OK':'⚠ Quá 12h'}</span>
+        <span style="font-size:9px; padding:2px 8px; border-radius:8px; background:${route.withinWeight?'rgba(78,205,196,0.15)':'rgba(255,107,107,0.15)'}; color:${route.withinWeight?'var(--teal)':'var(--red)'}; font-weight:600;">${route.withinWeight?'✓ Tải trọng OK':'⚠ Quá tải'}</span>
+      </div>
+    </div>
+  `;
+}
+
+function initMapMarkers() {
+  const pd = getProvinceData();
+  // Add warehouse markers
+  pd.warehouses.forEach(wh => {
+    const icon = L.divIcon({
+      className: '',
+      html: `<div class="warehouse-marker ${wh.color==='#FF8800'?'orange':''}">🏭</div>`,
+      iconSize: [40, 40],
+      iconAnchor: [20, 20]
+    });
+    const marker = L.marker([wh.lat, wh.lng], { icon, zIndexOffset: 1000 }).addTo(map);
+    marker.bindPopup(`
+      <div class="popup-title">${wh.name}</div>
+      <div class="popup-addr">${wh.address}</div>
+      <div class="popup-dist" style="margin-top:6px;">📍 ${wh.lat.toFixed(6)}, ${wh.lng.toFixed(6)}</div>
+    `);
+    warehouseMarkers[wh.id] = marker;
+  });
+
+  // Add store markers
+  pd.stores.forEach(store => {
+    const color = pd.districtColors[store.district] || '#888';
+    const icon = L.divIcon({
+      className: '',
+      html: `<div class="store-marker" id="marker-${store.id}" style="background:${color};color:${color};"></div>`,
+      iconSize: [14, 14],
+      iconAnchor: [7, 7]
+    });
+    const marker = L.marker([store.lat, store.lng], { icon }).addTo(map);
+
+    // Find distances to warehouses
+    let distText = '';
+    pd.warehouses.forEach(wh => {
+      const d = haversine(wh.lat, wh.lng, store.lat, store.lng).toFixed(2);
+      distText += `<span style="color:${wh.color}">●</span> ${wh.name}: ${d} km<br>`;
+    });
+
+    marker.bindPopup(`
+      <div class="popup-title">${store.name}</div>
+      <div class="popup-addr">📍 ${store.address}</div>
+      <div class="popup-dist" style="color:${color}">🏠 ${store.district}</div>
+      <div style="margin-top:6px; font-size:10px; color:var(--text-dim);">${distText}</div>
+    `);
+    storeMarkers[store.id] = marker;
+  });
+}
+
+
+// ═══════════════════════════════════════════════════
+// UI: FILTER PANEL (Requirement 4 sidebar)
+// ═══════════════════════════════════════════════════
+function renderFilters() {
+  const panel = document.getElementById('panel-filters');
+  const pd = getProvinceData();
+  const whIds = Object.keys(pd.warehouseDistricts);
+
+  let html = `<div class="wh-summary">`;
+  pd.warehouses.forEach(wh => {
+    html += `<div class="wh-chip" onclick="flyToWarehouse('${wh.id}')">
+      <div class="chip-val" style="color:${wh.color};">●</div>
+      <div class="chip-label">${wh.name}</div>
+    </div>`;
+  });
+  html += `</div>
+    <div style="display:flex;justify-content:space-between;margin-bottom:10px;">
+      <button onclick="toggleAllDistricts(true)" style="background:rgba(0,212,255,0.1);border:1px solid var(--border-glass);color:var(--cyan);border-radius:8px;padding:6px 12px;font-family:inherit;font-size:10px;font-weight:600;cursor:pointer;">Chọn tất cả</button>
+      <button onclick="toggleAllDistricts(false)" style="background:rgba(255,107,107,0.1);border:1px solid var(--border-glass);color:var(--red);border-radius:8px;padding:6px 12px;font-family:inherit;font-size:10px;font-weight:600;cursor:pointer;">Bỏ chọn tất cả</button>
+    </div>`;
+
+  whIds.forEach((whId, idx) => {
+    const wh = pd.warehouses.find(w => w.id === whId);
+    const districts = pd.warehouseDistricts[whId];
+    html += `<div class="section-label">${idx === 0 ? '🔴' : '🟠'} Khu vực ${wh.name}</div>`;
+    districts.forEach(d => {
+      if (!pd.districtColors[d]) return;
+      html += renderFilterItem(d);
+    });
+  });
+
+  panel.innerHTML = html;
+}
+
+function renderFilterItem(d) {
+  const pd = getProvinceData();
+  const stores = pd.stores.filter(s => s.district === d);
+  const ecom = pd.ecomByDistrict[d] ? pd.ecomByDistrict[d].totalOrders : 0;
+  const isActive = activeDistricts.has(d);
+  return `
+    <div class="filter-item ${isActive?'active':''}" onclick="toggleDistrict('${d}')">
+      <div class="filter-dot" style="background:${pd.districtColors[d]};color:${pd.districtColors[d]}"></div>
+      <div class="filter-name">${d}</div>
+      <div class="filter-badge">🏪 ${stores.length}</div>
+      ${ecom > 0 ? `<div class="ecom-badge">📦 ${ecom}</div>` : ''}
+    </div>
+  `;
+}
+
+function toggleDistrict(d) {
+  if (activeDistricts.has(d)) {
+    activeDistricts.delete(d);
+    removeDistrictPolygon(d);
+  } else {
+    activeDistricts.add(d);
+    showDistrictPolygon(d);
+  }
+  updateMarkerVisibility();
+  renderFilters();
+}
+
+function toggleAllDistricts(show) {
+  const districts = Object.keys(getProvinceData().districtColors);
+  if (show) {
+    districts.forEach(d => { activeDistricts.add(d); showDistrictPolygon(d); });
+  } else {
+    districts.forEach(d => { activeDistricts.delete(d); removeDistrictPolygon(d); });
+  }
+  updateMarkerVisibility();
+  renderFilters();
+}
+
+function flyToWarehouse(whId) {
+  const wh = getProvinceData().warehouses.find(w => w.id === whId);
+  map.flyTo([wh.lat, wh.lng], 12, { duration: 1 });
+}
+
+// ═══════════════════════════════════════════════════
+// MAP INITIALIZATION (Requirement 4)
+// ═══════════════════════════════════════════════════
+function initMap() {
+  const pd = getProvinceData();
+  map = L.map('map', {
+    center: pd.mapCenter,
+    zoom: pd.mapZoom,
+    zoomControl: false
+  });
+
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '©CartoDB ©OSM',
+    maxZoom: 19
+  }).addTo(map);
+
+  L.control.zoom({ position: 'topright' }).addTo(map);
+
+  initMapMarkers();
+  renderLegend();
+}
+
+function renderLegend() {
+  const pd = getProvinceData();
+  let html = '<h4>Chú thích</h4>';
+  html += `<div class="legend-item"><div class="legend-dot" style="background:var(--red); width:14px; height:14px; border:2px solid #fff;"></div><span class="legend-label">Kho hàng</span></div>`;
+  Object.entries(pd.districtColors).forEach(([d, c]) => {
+    const count = pd.stores.filter(s => s.district === d).length;
+    if (count > 0) html += `<div class="legend-item"><div class="legend-dot" style="background:${c};"></div><span class="legend-label">${d} (${count})</span></div>`;
+  });
+  document.getElementById('map-legend').innerHTML = html;
+}
+
+// ═══════════════════════════════════════════════════
+// DISTRICT POLYGON (Requirement 4)
+// ═══════════════════════════════════════════════════
+function showDistrictPolygon(district) {
+  if (districtPolygons[district]) return;
+  const pd = getProvinceData();
+  const stores = pd.stores.filter(s => s.district === district);
+  if (stores.length < 3) return;
+
+  const points = stores.map(s => [s.lat, s.lng]);
+  const hull = convexHull(points);
+  const expanded = expandHull(hull, 0.012);
+  const color = pd.districtColors[district] || '#888';
+
+  const polygon = L.polygon(expanded, {
+    color: color,
+    weight: 2,
+    opacity: 0.6,
+    fillColor: color,
+    fillOpacity: 0.08,
+    dashArray: '6 4'
+  }).addTo(map);
+
+  const center = polygon.getBounds().getCenter();
+  const wmCount = stores.length;
+  const ecomCount = pd.ecomByDistrict[district] ? pd.ecomByDistrict[district].totalOrders : 0;
+  const labelHtml = `<div style="text-align:center;"><strong>${district}</strong><br><span style="color:#4ECDC4;">🏪 ${wmCount} WM</span> · <span style="color:#FFEAA7;">📦 ${ecomCount} Ecom</span></div>`;
+  const tooltip = L.tooltip({
+    permanent: true,
+    direction: 'center',
+    className: 'district-label'
+  }).setContent(labelHtml).setLatLng(center);
+  polygon.bindTooltip(tooltip);
+
+  districtPolygons[district] = polygon;
+}
+
+function removeDistrictPolygon(district) {
+  if (districtPolygons[district]) {
+    map.removeLayer(districtPolygons[district]);
+    delete districtPolygons[district];
+  }
+}
+
+function updateMarkerVisibility() {
+  const hasFilters = activeDistricts.size > 0;
+  getProvinceData().stores.forEach(store => {
+    const marker = storeMarkers[store.id];
+    if (!marker) return;
+    const el = document.getElementById('marker-' + store.id);
+    if (!el) return;
+    if (!hasFilters || activeDistricts.has(store.district)) {
+      el.classList.remove('dimmed');
+      el.classList.remove('highlighted');
+    } else {
+      el.classList.add('dimmed');
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════
+// ROUTE VISUALIZATION (Requirement 5)
+// ═══════════════════════════════════════════════════
+function selectRoute(idx) {
+  clearRouteHighlight();
+  if (selectedRouteIdx === idx) {
+    selectedRouteIdx = -1;
+    renderRoutes();
+    return;
+  }
+  selectedRouteIdx = idx;
+  const route = allRoutes[idx];
+
+  // Dim all markers
+  getProvinceData().stores.forEach(store => {
+    const el = document.getElementById('marker-' + store.id);
+    if (el) { el.classList.add('dimmed'); el.classList.remove('highlighted'); }
+  });
+
+  // Highlight route stores
+  const routeStoreIds = new Set(route.stores.map(s => s.id));
+  route.stores.forEach(store => {
+    const el = document.getElementById('marker-' + store.id);
+    if (el) { el.classList.remove('dimmed'); el.classList.add('highlighted'); }
+  });
+
+  // Draw route polygon (convex hull around stores + ecom area)
+  if (route.stores.length >= 3) {
+    const points = route.stores.map(s => [s.lat, s.lng]);
+    const hull = convexHull(points);
+    const expanded = expandHull(hull, 0.015);
+    const polygon = L.polygon(expanded, {
+      color: route.color,
+      weight: 3,
+      opacity: 0.8,
+      fillColor: route.color,
+      fillOpacity: 0.12,
+      dashArray: '0'
+    }).addTo(map);
+    routePolygons.push(polygon);
+
+    // Fit bounds
+    map.flyToBounds(polygon.getBounds().pad(0.2), { duration: 0.8 });
+  } else if (route.stores.length > 0) {
+    const latlngs = route.stores.map(s => [s.lat, s.lng]);
+    if (route.stores.length === 2) {
+      const line = L.polyline(latlngs, { color: route.color, weight: 4, opacity: 0.6, dashArray: '8 6' }).addTo(map);
+      routePolygons.push(line);
+    }
+    map.flyTo(latlngs[0], 13, { duration: 0.8 });
+  }
+
+  // Ecom info shown in the info bar instead of circles (removed per user feedback)
+
+  // Show info bar
+  const info = document.getElementById('map-info');
+  info.textContent = `Tuyến: ${route.districts.join(' · ')} — ${route.stores.length} WM, ${route.ecomOrders} Ecom, ${route.totalDistance} km`;
+  info.classList.add('show');
+
+  // Show clear btn
+  document.getElementById('clear-route-btn').classList.add('show');
+
+  renderRoutes();
+}
+
+function clearRouteHighlight() {
+  selectedRouteIdx = -1;
+  routePolygons.forEach(p => map.removeLayer(p));
+  routePolygons = [];
+
+  getProvinceData().stores.forEach(store => {
+    const el = document.getElementById('marker-' + store.id);
+    if (el) { el.classList.remove('dimmed'); el.classList.remove('highlighted'); }
+  });
+
+  document.getElementById('map-info').classList.remove('show');
+  document.getElementById('clear-route-btn').classList.remove('show');
+
+  // Re-apply district filters if any
+  updateMarkerVisibility();
+  renderRoutes();
+}
+
+// ═══════════════════════════════════════════════════
+// INITIALIZE APPLICATION
+// ═══════════════════════════════════════════════════
+window.addEventListener('DOMContentLoaded', () => {
+  // Calculate routes
+  allRoutes = designRoutes(currentScenario);
+
+  // Render all panels
+  renderDashboard();
+  renderRoutes();
+  renderDistances();
+  renderFilters();
+
+  // Init map
+  initMap();
+
+  // Hide loading
+  setTimeout(() => {
+    document.getElementById('loading').classList.add('hidden');
+  }, 800);
+});
+
+// Add custom tooltip CSS for district labels
+const distStyle = document.createElement('style');
+distStyle.textContent = `
+  .district-label {
+    background: rgba(15,20,35,0.85) !important;
+    border: 1px solid rgba(0,212,255,0.2) !important;
+    border-radius: 8px !important;
+    color: #e8ecf4 !important;
+    font-family: 'Inter', sans-serif !important;
+    font-size: 10px !important;
+    font-weight: 600 !important;
+    padding: 4px 10px !important;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.3) !important;
+  }
+  .district-label::before { display:none !important; }
+`;
+document.head.appendChild(distStyle);
+</script>
+</body>
+</html>

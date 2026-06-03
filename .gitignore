@@ -1,0 +1,10 @@
+# Temp/scratch files
+extract.js
+extract.ps1
+extract.py
+namdinh_exact.txt
+namdinh_raw.txt
+parse_vp.js
+vp_raw.txt
+vp_stores_only.js
+*.md
